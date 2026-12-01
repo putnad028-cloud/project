@@ -1,0 +1,540 @@
+// ============ DATA STORE ============
+const DB = {
+  transaksi: JSON.parse(localStorage.getItem('bw_transaksi') || '[]'),
+  stok: JSON.parse(localStorage.getItem('bw_stok') || '[]'),
+  save() {
+    localStorage.setItem('bw_transaksi', JSON.stringify(this.transaksi));
+    localStorage.setItem('bw_stok', JSON.stringify(this.stok));
+  }
+};
+
+// ============ UTILS ============
+const fmt = n => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
+const fmtDate = d => new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+const uid = () => Date.now() + Math.random().toString(36).slice(2, 7);
+
+function toast(msg, type = '') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'toast show ' + type;
+  setTimeout(() => t.className = 'toast ' + type, 2500);
+}
+
+function openModal(title, body, actions = []) {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = body;
+  const foot = document.getElementById('modalFoot');
+  foot.innerHTML = '';
+  actions.forEach(a => {
+    const btn = document.createElement('button');
+    btn.className = a.class || 'btn-secondary';
+    btn.textContent = a.label;
+    btn.onclick = () => { a.onClick(); closeModal(); };
+    foot.appendChild(btn);
+  });
+  document.getElementById('modal').classList.add('active');
+}
+function closeModal() { document.getElementById('modal').classList.remove('active'); }
+
+// ============ NAVIGATION ============
+const pages = {
+  dashboard: 'Dashboard',
+  pemasukan: 'Pemasukan',
+  pengeluaran: 'Pengeluaran',
+  transaksi: 'Data Transaksi',
+  laporan: 'Laporan Keuntungan',
+  stok: 'Manajemen Stok'
+};
+
+function goTo(page) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById('page-' + page).classList.add('active');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  const btn = document.querySelector(`.nav-btn[data-page="${page}"]`);
+  if (btn) btn.classList.add('active');
+  document.getElementById('pageTitle').textContent = pages[page];
+  if (window.innerWidth <= 768) document.getElementById('sidebar').classList.remove('open');
+  renderAll();
+}
+
+document.querySelectorAll('[data-page]').forEach(el => {
+  el.addEventListener('click', () => goTo(el.dataset.page));
+});
+
+document.getElementById('menuToggle').onclick = () => {
+  document.getElementById('sidebar').classList.toggle('open');
+};
+document.getElementById('modalClose').onclick = closeModal;
+document.getElementById('modal').addEventListener('click', e => {
+  if (e.target.id === 'modal') closeModal();
+});
+
+// ============ FORMS ============
+document.getElementById('formPemasukan').onsubmit = e => {
+  e.preventDefault();
+  DB.transaksi.push({
+    id: uid(),
+    type: 'masuk',
+    tanggal: document.getElementById('pTanggal').value,
+    keterangan: document.getElementById('pKeterangan').value,
+    kategori: document.getElementById('pKategori').value,
+    jumlah: Number(document.getElementById('pJumlah').value)
+  });
+  DB.save();
+  e.target.reset();
+  setDefaultDates();
+  toast('Pemasukan berhasil dicatat!', 'success');
+  renderAll();
+};
+
+document.getElementById('formPengeluaran').onsubmit = e => {
+  e.preventDefault();
+  DB.transaksi.push({
+    id: uid(),
+    type: 'keluar',
+    tanggal: document.getElementById('kTanggal').value,
+    keterangan: document.getElementById('kKeterangan').value,
+    kategori: document.getElementById('kKategori').value,
+    jumlah: Number(document.getElementById('kJumlah').value)
+  });
+  DB.save();
+  e.target.reset();
+  setDefaultDates();
+  toast('Pengeluaran berhasil dicatat!', 'success');
+  renderAll();
+};
+
+document.getElementById('formStok').onsubmit = e => {
+  e.preventDefault();
+  DB.stok.push({
+    id: uid(),
+    nama: document.getElementById('sNama').value,
+    kategori: document.getElementById('sKategori').value || 'Umum',
+    harga: Number(document.getElementById('sHarga').value),
+    stok: Number(document.getElementById('sStok').value),
+    min: Number(document.getElementById('sMin').value) || 5
+  });
+  DB.save();
+  e.target.reset();
+  document.getElementById('sMin').value = 5;
+  toast('Barang berhasil ditambahkan!', 'success');
+  renderAll();
+};
+
+function setDefaultDates() {
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('pTanggal').value = today;
+  document.getElementById('kTanggal').value = today;
+}
+
+// ============ DELETE / EDIT ============
+function deleteTx(id) {
+  openModal('Hapus Transaksi',
+    '<p>Apakah Anda yakin ingin menghapus transaksi ini? Tindakan ini tidak dapat dibatalkan.</p>',
+    [
+      { label: 'Batal', class: 'btn-secondary' },
+      { label: 'Hapus', class: 'btn-primary', onClick: () => {
+        DB.transaksi = DB.transaksi.filter(t => t.id !== id);
+        DB.save();
+        toast('Transaksi dihapus', 'success');
+        renderAll();
+      }}
+    ]);
+}
+
+function editTx(id) {
+  const t = DB.transaksi.find(x => x.id === id);
+  if (!t) return;
+  const body = `
+    <div class="form" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="form-group"><label>Tanggal</label><input type="date" id="eTanggal" value="${t.tanggal}"></div>
+      <div class="form-group"><label>Keterangan</label><input type="text" id="eKeterangan" value="${t.keterangan}"></div>
+      <div class="form-group"><label>Kategori</label><input type="text" id="eKategori" value="${t.kategori}"></div>
+      <div class="form-group"><label>Jumlah</label><input type="number" id="eJumlah" value="${t.jumlah}"></div>
+    </div>`;
+  openModal('Edit Transaksi', body, [
+    { label: 'Batal', class: 'btn-secondary' },
+    { label: 'Simpan', class: 'btn-primary', onClick: () => {
+      t.tanggal = document.getElementById('eTanggal').value;
+      t.keterangan = document.getElementById('eKeterangan').value;
+      t.kategori = document.getElementById('eKategori').value;
+      t.jumlah = Number(document.getElementById('eJumlah').value);
+      DB.save();
+      toast('Transaksi diperbarui', 'success');
+      renderAll();
+    }}
+  ]);
+  // Override close button behavior for save
+  document.querySelector('.modal-foot .btn-primary').onclick = () => {
+    t.tanggal = document.getElementById('eTanggal').value;
+    t.keterangan = document.getElementById('eKeterangan').value;
+    t.kategori = document.getElementById('eKategori').value;
+    t.jumlah = Number(document.getElementById('eJumlah').value);
+    DB.save();
+    toast('Transaksi diperbarui', 'success');
+    renderAll();
+    closeModal();
+  };
+}
+
+function deleteStok(id) {
+  openModal('Hapus Barang',
+    '<p>Hapus barang ini dari daftar stok?</p>',
+    [
+      { label: 'Batal', class: 'btn-secondary' },
+      { label: 'Hapus', class: 'btn-primary', onClick: () => {
+        DB.stok = DB.stok.filter(s => s.id !== id);
+        DB.save();
+        toast('Barang dihapus', 'success');
+        renderAll();
+      }}
+    ]);
+}
+
+function adjustStok(id, delta) {
+  const s = DB.stok.find(x => x.id === id);
+  if (!s) return;
+  const body = `
+    <div class="form-group">
+      <label>Stok saat ini: <strong>${s.stok}</strong></label>
+      <input type="number" id="adjQty" value="${Math.abs(delta)}" min="1">
+      <p style="font-size:12px;color:var(--text-muted);margin-top:6px;">
+        ${delta > 0 ? 'Tambah stok (masuk)' : 'Kurangi stok (keluar/rusak)'}
+      </p>
+    </div>`;
+  openModal(delta > 0 ? 'Tambah Stok' : 'Kurangi Stok', body, [
+    { label: 'Batal', class: 'btn-secondary' },
+    { label: 'Simpan', class: 'btn-primary', onClick: () => {
+      const q = Number(document.getElementById('adjQty').value);
+      s.stok = Math.max(0, s.stok + delta * q);
+      DB.save();
+      toast('Stok diperbarui', 'success');
+      renderAll();
+    }}
+  ]);
+  document.querySelector('.modal-foot .btn-primary').onclick = () => {
+    const q = Number(document.getElementById('adjQty').value);
+    s.stok = Math.max(0, s.stok + delta * q);
+    DB.save();
+    toast('Stok diperbarui', 'success');
+    renderAll();
+    closeModal();
+  };
+}
+
+// ============ RENDER ============
+function renderAll() {
+  renderDashboard();
+  renderListPemasukan();
+  renderListPengeluaran();
+  renderListTransaksi();
+  renderStok();
+  renderLaporan();
+}
+
+function renderDashboard() {
+  const masuk = DB.transaksi.filter(t => t.type === 'masuk').reduce((a, b) => a + b.jumlah, 0);
+  const keluar = DB.transaksi.filter(t => t.type === 'keluar').reduce((a, b) => a + b.jumlah, 0);
+  document.getElementById('statSaldo').textContent = fmt(masuk - keluar);
+  document.getElementById('statMasuk').textContent = fmt(masuk);
+  document.getElementById('statKeluar').textContent = fmt(keluar);
+  document.getElementById('statUntung').textContent = fmt(masuk - keluar);
+
+  // Recent transactions
+  const recent = [...DB.transaksi].sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal)).slice(0, 5);
+  const rc = document.getElementById('recentTransactions');
+  if (recent.length === 0) {
+    rc.innerHTML = '<div class="empty"><div class="big-icon">📝</div><p>Belum ada transaksi</p></div>';
+  } else {
+    rc.innerHTML = recent.map(t => txItemHTML(t, false)).join('');
+  }
+
+  // Low stock
+  const low = DB.stok.filter(s => s.stok <= s.min);
+  const ls = document.getElementById('lowStockList');
+  if (low.length === 0) {
+    ls.innerHTML = '<div class="empty"><div class="big-icon">✅</div><p>Semua stok aman</p></div>';
+  } else {
+    ls.innerHTML = low.map(s => `
+      <div class="tx-item">
+        <div class="tx-icon" style="background:var(--warning-light);">📦</div>
+        <div class="tx-info">
+          <h4>${s.nama}</h4>
+          <p>${s.kategori} • Stok: ${s.stok} (min: ${s.min})</p>
+        </div>
+        <span class="badge ${s.stok === 0 ? 'badge-out' : 'badge-low'}">
+          ${s.stok === 0 ? 'Habis' : 'Menipis'}
+        </span>
+      </div>`).join('');
+  }
+}
+
+function txItemHTML(t, showActions = true) {
+  return `
+    <div class="tx-item">
+      <div class="tx-icon ${t.type}">${t.type === 'masuk' ? '💰' : '💸'}</div>
+      <div class="tx-info">
+        <h4>${t.keterangan}</h4>
+        <p>${fmtDate(t.tanggal)} • ${t.kategori}</p>
+      </div>
+      <div class="tx-amount ${t.type}">${t.type === 'masuk' ? '+' : '-'} ${fmt(t.jumlah)}</div>
+      ${showActions ? `
+        <div class="tx-actions">
+          <button class="btn-sm btn-edit" onclick="editTx('${t.id}')">✏️</button>
+          <button class="btn-sm btn-del" onclick="deleteTx('${t.id}')">🗑️</button>
+        </div>` : ''}
+    </div>`;
+}
+
+function renderListPemasukan() {
+  const list = DB.transaksi.filter(t => t.type === 'masuk')
+    .sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  const el = document.getElementById('listPemasukan');
+  el.innerHTML = list.length === 0
+    ? '<div class="empty"><div class="big-icon">💰</div><p>Belum ada pemasukan</p></div>'
+    : list.map(t => txItemHTML(t)).join('');
+}
+
+function renderListPengeluaran() {
+  const list = DB.transaksi.filter(t => t.type === 'keluar')
+    .sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  const el = document.getElementById('listPengeluaran');
+  el.innerHTML = list.length === 0
+    ? '<div class="empty"><div class="big-icon">💸</div><p>Belum ada pengeluaran</p></div>'
+    : list.map(t => txItemHTML(t)).join('');
+}
+
+function renderListTransaksi() {
+  const type = document.getElementById('filterType').value;
+  const month = document.getElementById('filterMonth').value;
+  const search = document.getElementById('filterSearch').value.toLowerCase();
+
+  let list = [...DB.transaksi];
+  if (type !== 'all') list = list.filter(t => t.type === type);
+  if (month) list = list.filter(t => t.tanggal.startsWith(month));
+  if (search) list = list.filter(t =>
+    t.keterangan.toLowerCase().includes(search) ||
+    t.kategori.toLowerCase().includes(search)
+  );
+  list.sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+
+  const el = document.getElementById('listTransaksi');
+  el.innerHTML = list.length === 0
+    ? '<div class="empty"><div class="big-icon">🔍</div><p>Tidak ada transaksi ditemukan</p></div>'
+    : list.map(t => txItemHTML(t)).join('');
+}
+
+['filterType', 'filterMonth', 'filterSearch'].forEach(id => {
+  document.getElementById(id).addEventListener('input', renderListTransaksi);
+});
+
+function renderStok() {
+  const search = (document.getElementById('searchStok').value || '').toLowerCase();
+  const list = DB.stok.filter(s =>
+    s.nama.toLowerCase().includes(search) ||
+    s.kategori.toLowerCase().includes(search)
+  );
+  const tbody = document.getElementById('tbodyStok');
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted);">📦 Belum ada barang</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(s => {
+    let badge;
+    if (s.stok === 0) badge = '<span class="badge badge-out">Habis</span>';
+    else if (s.stok <= s.min) badge = '<span class="badge badge-low">Menipis</span>';
+    else badge = '<span class="badge badge-ok">Aman</span>';
+    return `
+      <tr>
+        <td><strong>${s.nama}</strong></td>
+        <td>${s.kategori}</td>
+        <td>${fmt(s.harga)}</td>
+        <td><strong>${s.stok}</strong></td>
+        <td>${badge}</td>
+        <td>
+          <button class="btn-sm btn-stock" onclick="adjustStok('${s.id}', 1)">+ Masuk</button>
+          <button class="btn-sm btn-edit" onclick="adjustStok('${s.id}', -1)">- Keluar</button>
+          <button class="btn-sm btn-del" onclick="deleteStok('${s.id}')">🗑️</button>
+        </td>
+      </tr>`;
+  }).join('');
+}
+document.getElementById('searchStok').addEventListener('input', renderStok);
+
+function renderLaporan() {
+  const now = new Date();
+  const ym = now.toISOString().slice(0, 7);
+  const monthTx = DB.transaksi.filter(t => t.tanggal.startsWith(ym));
+  const masuk = monthTx.filter(t => t.type === 'masuk').reduce((a, b) => a + b.jumlah, 0);
+  const keluar = monthTx.filter(t => t.type === 'keluar').reduce((a, b) => a + b.jumlah, 0);
+  document.getElementById('lapMasuk').textContent = fmt(masuk);
+  document.getElementById('lapKeluar').textContent = fmt(keluar);
+  document.getElementById('lapUntung').textContent = fmt(masuk - keluar);
+
+  // Average per day
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysPassed = now.getDate();
+  const avg = daysPassed > 0 ? (masuk - keluar) / daysPassed : 0;
+  document.getElementById('lapAvg').textContent = fmt(Math.round(avg));
+
+  drawChart();
+  renderCategorySummary();
+}
+
+function drawChart() {
+  const canvas = document.getElementById('chartKeuntungan');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width = canvas.offsetWidth;
+  const H = canvas.height = 300;
+  ctx.clearRect(0, 0, W, H);
+
+  // Data 7 hari terakhir
+  const data = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const ds = d.toISOString().split('T')[0];
+    const masuk = DB.transaksi.filter(t => t.tanggal === ds && t.type === 'masuk').reduce((a, b) => a + b.jumlah, 0);
+    const keluar = DB.transaksi.filter(t => t.tanggal === ds && t.type === 'keluar').reduce((a, b) => a + b.jumlah, 0);
+    data.push({
+      label: d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }),
+      masuk, keluar, untung: masuk - keluar
+    });
+  }
+
+  const maxVal = Math.max(1, ...data.map(d => Math.max(d.masuk, d.keluar)));
+  const padL = 60, padR = 20, padT = 20, padB = 50;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+  const barGroupW = chartW / data.length;
+  const barW = barGroupW * 0.25;
+
+  // Grid
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.fillStyle = '#64748b';
+  ctx.font = '11px sans-serif';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (chartH / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(W - padR, y);
+    ctx.stroke();
+    const val = maxVal - (maxVal / 4) * i;
+    ctx.textAlign = 'right';
+    ctx.fillText('Rp ' + Math.round(val / 1000) + 'k', padL - 8, y + 4);
+  }
+
+  // Bars
+  data.forEach((d, i) => {
+    const x = padL + barGroupW * i + barGroupW / 2;
+    const hMasuk = (d.masuk / maxVal) * chartH;
+    const hKeluar = (d.keluar / maxVal) * chartH;
+
+    // Masuk bar
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(x - barW - 2, padT + chartH - hMasuk, barW, hMasuk);
+    // Keluar bar
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(x + 2, padT + chartH - hKeluar, barW, hKeluar);
+
+    // Label
+    ctx.fillStyle = '#64748b';
+    ctx.textAlign = 'center';
+    ctx.fillText(d.label, x, H - padB + 18);
+  });
+
+  // Legend
+  ctx.font = 'bold 12px sans-serif';
+  ctx.fillStyle = '#10b981';
+  ctx.fillRect(W - 200, 10, 12, 12);
+  ctx.fillStyle = '#1e293b';
+  ctx.textAlign = 'left';
+  ctx.fillText('Pemasukan', W - 182, 20);
+  ctx.fillStyle = '#ef4444';
+  ctx.fillRect(W - 100, 10, 12, 12);
+  ctx.fillStyle = '#1e293b';
+  ctx.fillText('Pengeluaran', W - 82, 20);
+}
+
+function renderCategorySummary() {
+  const cats = {};
+  DB.transaksi.forEach(t => {
+    if (!cats[t.kategori]) cats[t.kategori] = { masuk: 0, keluar: 0 };
+    cats[t.kategori][t.type] += t.jumlah;
+  });
+  const el = document.getElementById('categorySummary');
+  const keys = Object.keys(cats);
+  if (keys.length === 0) {
+    el.innerHTML = '<div class="empty" style="grid-column:1/-1;"><p>Belum ada data kategori</p></div>';
+    return;
+  }
+  el.innerHTML = keys.map(k => {
+    const c = cats[k];
+    const net = c.masuk - c.keluar;
+    return `
+      <div class="cat-item" style="border-left-color:${net >= 0 ? 'var(--success)' : 'var(--danger)'};">
+        <h4>${k}</h4>
+        <p style="color:${net >= 0 ? 'var(--success)' : 'var(--danger)'};">${fmt(net)}</p>
+        <p style="font-size:11px;color:var(--text-muted);margin-top:4px;">
+          +${fmt(c.masuk)} / -${fmt(c.keluar)}
+        </p>
+      </div>`;
+  }).join('');
+}
+
+// ============ QUICK ADD & RESET ============
+document.getElementById('btnQuickAdd').onclick = () => {
+  openModal('Transaksi Baru', `
+    <p style="margin-bottom:16px;">Pilih jenis transaksi:</p>
+    <div style="display:flex;gap:12px;">
+      <button class="btn-primary" style="flex:1;background:var(--success);" onclick="closeModal();goTo('pemasukan');">💰 Pemasukan</button>
+      <button class="btn-primary" style="flex:1;background:var(--danger);" onclick="closeModal();goTo('pengeluaran');">💸 Pengeluaran</button>
+    </div>
+  `);
+};
+
+document.getElementById('btnReset').onclick = () => {
+  openModal('Reset Semua Data',
+    '<p style="color:var(--danger);">⚠️ Semua transaksi dan data stok akan dihapus permanen. Lanjutkan?</p>',
+    [
+      { label: 'Batal', class: 'btn-secondary' },
+      { label: 'Ya, Hapus Semua', class: 'btn-primary', onClick: () => {
+        DB.transaksi = [];
+        DB.stok = [];
+        DB.save();
+        toast('Semua data telah direset', 'warning');
+        renderAll();
+      }}
+    ]);
+};
+
+// ============ INIT ============
+document.getElementById('todayDate').textContent =
+  new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+setDefaultDates();
+
+// Seed data contoh jika kosong
+if (DB.transaksi.length === 0 && DB.stok.length === 0) {
+  const today = new Date();
+  const iso = d => d.toISOString().split('T')[0];
+  DB.transaksi = [
+    { id: uid(), type: 'masuk', tanggal: iso(today), keterangan: 'Penjualan kopi pagi', kategori: 'Penjualan', jumlah: 150000 },
+    { id: uid(), type: 'keluar', tanggal: iso(today), keterangan: 'Beli biji kopi', kategori: 'Bahan Baku', jumlah: 80000 },
+    { id: uid(), type: 'masuk', tanggal: iso(new Date(today - 86400000)), keterangan: 'Penjualan snack', kategori: 'Penjualan', jumlah: 95000 },
+    { id: uid(), type: 'keluar', tanggal: iso(new Date(today - 86400000)), keterangan: 'Listrik warung', kategori: 'Listrik/Air', jumlah: 120000 },
+    { id: uid(), type: 'masuk', tanggal: iso(new Date(today - 2*86400000)), keterangan: 'Jasa catering', kategori: 'Jasa', jumlah: 250000 },
+  ];
+  DB.stok = [
+    { id: uid(), nama: 'Kopi Arabika', kategori: 'Minuman', harga: 15000, stok: 24, min: 10 },
+    { id: uid(), nama: 'Gula Pasir 1kg', kategori: 'Bahan', harga: 14000, stok: 5, min: 5 },
+    { id: uid(), nama: 'Susu UHT', kategori: 'Minuman', harga: 18000, stok: 3, min: 5 },
+    { id: uid(), nama: 'Roti Tawar', kategori: 'Makanan', harga: 16000, stok: 0, min: 3 },
+  ];
+  DB.save();
+}
+
+renderAll();
+window.addEventListener('resize', () => {
+  if (document.getElementById('page-laporan').classList.contains('active')) drawChart();
+});
